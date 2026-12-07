@@ -65,6 +65,9 @@ class MainActivity : ComponentActivity() {
                     onToastShown = viewModel::consumeToast,
                     onProbeDecoding = viewModel::probeDecoding,
                     onDismissDebug = viewModel::dismissDebugReport,
+                    onOpenHistoryPage = viewModel::openHistoryPage,
+                    onCloseHistoryPage = viewModel::closeHistoryPage,
+                    onSetKeepLimit = viewModel::setHistoryKeepLimit,
                 )
             }
         }

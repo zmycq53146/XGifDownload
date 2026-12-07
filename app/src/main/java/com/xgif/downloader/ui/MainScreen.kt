@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +44,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -71,9 +74,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +87,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -97,6 +107,7 @@ import com.xgif.downloader.core.PresetOption
 import com.xgif.downloader.core.ResolutionOption
 import com.xgif.downloader.core.TweetInfo
 import com.xgif.downloader.core.TweetMedia
+import com.xgif.downloader.data.HistoryLimits
 import com.xgif.downloader.ui.components.Bordered
 import com.xgif.downloader.ui.components.BrandSpinner
 import com.xgif.downloader.ui.components.ClipPlayer
@@ -122,6 +133,13 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * How much of the GIF area must be visible before the screen leaves the scroll
+ * position alone, in pixels. Roughly a thumb's worth: less than this and the
+ * area is more "off screen" than "there", so it is scrolled into view.
+ */
+private const val ANCHOR_VISIBLE_MARGIN_PX = 120
 
 @Composable
 fun MainScreen(
@@ -151,9 +169,63 @@ fun MainScreen(
     onToastShown: () -> Unit,
     onProbeDecoding: () -> Unit,
     onDismissDebug: () -> Unit,
+    onOpenHistoryPage: () -> Unit,
+    onCloseHistoryPage: () -> Unit,
+    onSetKeepLimit: (Int) -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     var showClearHistory by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val scrollState = rememberScrollState()
+
+    /*
+     * The screen is one vertically scrolling column, so its scroll offset is
+     * only meaningful against the content it was taken from. Converting swaps
+     * the ready page (preview + settings, tall) for a short progress card and
+     * then for the result card with a freshly inserted history row — three
+     * very different content heights — while the offset survives as a raw
+     * pixel value.
+     *
+     * The user is necessarily scrolled far down when they tap 转换为 GIF,
+     * because that button sits at the bottom of the settings card. Measured on
+     * the emulator: ready page scrolled to 1680px, GIF area 1020px above the
+     * top of the viewport. When the short progress card / result page takes
+     * over, that offset is still applied, so the GIF area stays off screen and
+     * the history rows below it are what the user lands on. Hence
+     * 「被最近转换列表顶走」.
+     *
+     * The fix re-anchors on the content the user asked for. A 1px marker sits
+     * at the top edge of the GIF area, outside the swapping content, so its
+     * position inside the scroll content is constant. On every move into
+     * Converting or Done the marker's position relative to the viewport is
+     * measured, and if it is not comfortably on screen the list is scrolled to
+     * put it at the top. When it is already visible nothing moves, so a page
+     * that was fine does not jump.
+     */
+    var viewportCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    var anchorCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+
+    LaunchedEffect(state.phase, state.result?.filePath) {
+        if (state.phase != UiState.Phase.Converting && state.phase != UiState.Phase.Done) return@LaunchedEffect
+        // Two frames: the first lets the incoming page be measured, the second
+        // covers AnimatedContent finishing its cross-fade, which is when the
+        // scroll range finally reflects the new page.
+        repeat(2) {
+            withFrameNanos { }
+            val viewport = viewportCoords ?: return@repeat
+            val anchor = anchorCoords ?: return@repeat
+            if (!viewport.isAttached || !anchor.isAttached) return@repeat
+            val onScreen = viewport.localPositionOf(anchor, androidx.compose.ui.geometry.Offset.Zero).y
+            val viewportHeight = viewport.size.height
+            val hidden = onScreen < 0f || onScreen > viewportHeight - ANCHOR_VISIBLE_MARGIN_PX
+            if (hidden) {
+                // Screen offset + current scroll = the marker's fixed position
+                // inside the content, so this does not depend on the old offset.
+                val anchorOffset = (onScreen + scrollState.value).toInt()
+                scrollState.animateScrollTo(anchorOffset.coerceIn(0, scrollState.maxValue))
+            }
+        }
+    }
 
     LaunchedEffect(state.toast) {
         val msg = state.toast ?: return@LaunchedEffect
@@ -181,7 +253,12 @@ fun MainScreen(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    // Before `verticalScroll` on purpose: this reports the
+                    // viewport (what is on screen), while placing it after
+                    // would report the scroll content, which is several times
+                    // taller and useless as a visibility reference.
+                    .onGloballyPositioned { viewportCoords = it }
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 18.dp),
             ) {
                 Spacer(Modifier.height(6.dp))
@@ -215,6 +292,16 @@ fun MainScreen(
 
                     Spacer(Modifier.height(16.dp))
 
+                    // 1px anchor at the top edge of the GIF area, outside the
+                    // swapping content so its place in the scroll content never
+                    // changes. Only used to measure, so it is invisible.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .onGloballyPositioned { anchorCoords = it },
+                    )
+
                     AnimatedContent(
                         targetState = state.phase,
                         transitionSpec = {
@@ -233,6 +320,7 @@ fun MainScreen(
                             UiState.Phase.FetchingPost -> LoadingCard("正在解析推文…")
                             UiState.Phase.Ready -> ReadyContent(
                                 state = state,
+                                focusManager = focusManager,
                                 onPreset = onPreset,
                                 onResolution = onResolution,
                                 onFps = onFps,
@@ -250,21 +338,39 @@ fun MainScreen(
                         }
                     }
 
-                    state.history.takeIf { it.isNotEmpty() }?.let { items ->
+                    state.recentHistory.takeIf { it.isNotEmpty() }?.let { items ->
                         Spacer(Modifier.height(22.dp))
                         HistorySection(
                             items = items,
+                            total = state.history.size,
+                            hasMore = state.hasMoreHistory,
                             onOpen = onOpenHistory,
                             onDelete = onDeleteHistory,
                             onClear = { showClearHistory = true },
+                            onOpenAll = onOpenHistoryPage,
                         )
                     }
 
                     Spacer(Modifier.height(28.dp))
-                    FooterNote(onProbe = onProbeDecoding)
+                    FooterNote(onProbe = onProbeDecoding, onOpenHistory = onOpenHistoryPage)
                     Spacer(Modifier.height(20.dp))
                 }
             }
+        }
+
+        // Full-history page. Drawn over the main column rather than replacing
+        // it so the post being worked on (and the player inside it) keeps its
+        // state and simply comes back when the page closes.
+        if (state.historyPageOpen) {
+            HistoryPage(
+                items = state.history,
+                keepLimit = state.keepLimit,
+                onBack = onCloseHistoryPage,
+                onOpen = onOpenHistory,
+                onDelete = onDeleteHistory,
+                onClear = { showClearHistory = true },
+                onKeepLimitChange = onSetKeepLimit,
+            )
         }
 
         SnackbarHost(
@@ -708,6 +814,7 @@ private fun ErrorCard(error: AppError, onRetry: () -> Unit, onDismiss: () -> Uni
 @Composable
 private fun ReadyContent(
     state: UiState,
+    focusManager: androidx.compose.ui.focus.FocusManager,
     onPreset: (PresetOption) -> Unit,
     onResolution: (ResolutionOption) -> Unit,
     onFps: (FpsTier) -> Unit,
@@ -722,7 +829,12 @@ private fun ReadyContent(
         SettingsCard(state, onPreset, onResolution, onFps)
 
         Button(
-            onClick = onConvert,
+            onClick = {
+                // Drop the keyboard first: a focused text field would otherwise
+                // keep 推文链接 on screen and fight the anchor for the viewport.
+                focusManager.clearFocus()
+                onConvert()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -1388,9 +1500,12 @@ private fun rememberDrawablePainter(drawable: android.graphics.drawable.Drawable
 @Composable
 private fun HistorySection(
     items: List<GifResult>,
+    total: Int,
+    hasMore: Boolean,
     onOpen: (GifResult) -> Unit,
     onDelete: (GifResult) -> Unit,
     onClear: () -> Unit,
+    onOpenAll: () -> Unit,
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1398,8 +1513,20 @@ private fun HistorySection(
                 "最近转换",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "共 $total 条",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary.copy(alpha = 0.7f),
                 modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = onOpenAll,
+                colors = ButtonDefaults.textButtonColors(contentColor = Accent),
+            ) {
+                Text("查看全部", style = MaterialTheme.typography.labelSmall)
+            }
             TextButton(
                 onClick = onClear,
                 colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary),
@@ -1411,15 +1538,217 @@ private fun HistorySection(
         }
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items.take(8).forEach { item ->
+            // Only the newest few live inline: each extra row is content that
+            // would shift the GIF area when a conversion inserts one.
+            items.forEach { item ->
                 HistoryRow(item, onOpen = { onOpen(item) }, onDelete = { onDelete(item) })
+            }
+            if (hasMore) {
+                TextButton(
+                    onClick = onOpenAll,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary),
+                ) {
+                    Text(
+                        "还有 ${total - items.size} 条，查看全部记录",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * The complete record list, as its own screen layer.
+ *
+ * It scrolls with a [LazyColumn] because the list can be a hundred rows, and it
+ * hosts the keep-limit control so "how many do I keep" sits next to the thing
+ * it governs.
+ */
 @Composable
-private fun HistoryRow(item: GifResult, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryPage(
+    items: List<GifResult>,
+    keepLimit: Int,
+    onBack: () -> Unit,
+    onOpen: (GifResult) -> Unit,
+    onDelete: (GifResult) -> Unit,
+    onClear: () -> Unit,
+    onKeepLimitChange: (Int) -> Unit,
+) {
+    // Back closes the page rather than leaving the app.
+    BackHandler(onBack = onBack)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Ink)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextPrimary)
+            }
+            Text(
+                "最近转换",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+            )
+            Spacer(Modifier.weight(1f))
+            if (items.isNotEmpty()) {
+                TextButton(
+                    onClick = onClear,
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("清空", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 560.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 18.dp,
+                end = 18.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                KeepLimitCard(
+                    limit = keepLimit,
+                    stored = items.size,
+                    onChange = onKeepLimitChange,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            if (items.isEmpty()) {
+                item {
+                    SectionCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                "还没有转换记录",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "转换完成的 GIF 会先留在这里，保存前随时可以回来预览。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(items, key = { it.filePath }) { item ->
+                HistoryRow(
+                    item = item,
+                    onOpen = { onOpen(item) },
+                    onDelete = { onDelete(item) },
+                    showChevron = true,
+                )
+            }
+        }
+    }
+}
+
+/** Stepper for how many records to keep; takes effect immediately. */
+@Composable
+private fun KeepLimitCard(limit: Int, stored: Int, onChange: (Int) -> Unit) {
+    SectionCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "保留记录数",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        "当前 $stored 条 · 超出后自动删除最旧的记录和文件",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StepButton(
+                        label = "−",
+                        description = "减少",
+                        enabled = limit > HistoryLimits.MIN,
+                        onClick = { onChange(limit - HistoryLimits.STEP) },
+                    )
+                    Text(
+                        "$limit",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        modifier = Modifier.widthIn(min = 44.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    StepButton(
+                        label = "+",
+                        description = "增加",
+                        enabled = limit < HistoryLimits.MAX,
+                        onClick = { onChange(limit + HistoryLimits.STEP) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "可设 ${HistoryLimits.MIN}–${HistoryLimits.MAX} 条，只保留最近的记录以节省空间。",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary.copy(alpha = 0.7f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepButton(
+    label: String,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) SurfaceHigh else SurfaceHigh.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (enabled) TextPrimary else TextSecondary.copy(alpha = 0.4f),
+        )
+    }
+}
+
+@Composable
+private fun HistoryRow(
+    item: GifResult,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    showChevron: Boolean = false,
+) {
     val formatted = remember(item.createdAt) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(item.createdAt))
     }
@@ -1474,11 +1803,19 @@ private fun HistoryRow(item: GifResult, onOpen: () -> Unit, onDelete: () -> Unit
         IconButton(onClick = onDelete) {
             Icon(Icons.Filled.Delete, contentDescription = "删除", tint = TextSecondary.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
         }
+        if (showChevron) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = TextSecondary.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun FooterNote(onProbe: () -> Unit) {
+private fun FooterNote(onProbe: () -> Unit, onOpenHistory: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         HorizontalDivider(color = Outline.copy(alpha = 0.4f))
         Spacer(Modifier.height(12.dp))
@@ -1494,11 +1831,31 @@ private fun FooterNote(onProbe: () -> Unit) {
             color = TextSecondary.copy(alpha = 0.5f),
         )
         Spacer(Modifier.height(8.dp))
-        Text(
-            "解码自检",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary.copy(alpha = 0.55f),
-            modifier = Modifier.clickable(onClick = onProbe),
-        )
+        Row {
+            Text(
+                "转换记录",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onOpenHistory)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            Text(
+                "·",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary.copy(alpha = 0.3f),
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            Text(
+                "解码自检",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onProbe)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
     }
 }

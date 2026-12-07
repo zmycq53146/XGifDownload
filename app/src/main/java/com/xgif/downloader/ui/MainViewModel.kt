@@ -19,6 +19,7 @@ import com.xgif.downloader.core.TweetInfo
 import com.xgif.downloader.core.TweetRef
 import com.xgif.downloader.core.TweetUrlParser
 import com.xgif.downloader.data.GallerySaver
+import com.xgif.downloader.data.HistoryLimits
 import com.xgif.downloader.data.HistoryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingUrl: String? = null
 
     init {
-        _state.update { it.copy(history = history.load()) }
+        _state.update {
+            it.copy(
+                history = history.load(),
+                keepLimit = history.keepLimit,
+            )
+        }
         pendingUrl?.let { handleIncomingUrl(it) }
     }
 
@@ -679,6 +685,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissHistoryPreview() {
         _state.update { it.copy(historyPreview = null) }
+    }
+
+    // ------------------------------------------------------------- history page
+
+    /** Opens the full record list over the current post. */
+    fun openHistoryPage() {
+        _state.update { it.copy(historyPageOpen = true) }
+    }
+
+    fun closeHistoryPage() {
+        _state.update { it.copy(historyPageOpen = false) }
+    }
+
+    /**
+     * Changes how many records are kept. The store trims immediately, so the
+     * list on screen is the post-trim list rather than a prediction of it.
+     *
+     * Lowering the limit can delete the record currently on the result page.
+     * That must not leave the result card showing a file that no longer exists,
+     * so the page falls back to idle exactly like deleting that record does.
+     */
+    fun setHistoryKeepLimit(value: Int) {
+        viewModelScope.launch {
+            val kept = withContext(Dispatchers.IO) { history.setKeepLimit(value) }
+            _state.update { st ->
+                val resultTrimmed = st.result?.let { r -> kept.none { it.filePath == r.filePath } } == true
+                st.copy(
+                    keepLimit = HistoryLimits.clamp(value),
+                    history = kept,
+                    historyPreview = st.historyPreview?.let { p -> kept.firstOrNull { it.filePath == p.filePath } },
+                    result = if (resultTrimmed) null else st.result,
+                    phase = if (resultTrimmed) UiState.Phase.Idle else st.phase,
+                )
+            }
+        }
     }
 
     /** Explicit "load this post again" from the history sheet. */

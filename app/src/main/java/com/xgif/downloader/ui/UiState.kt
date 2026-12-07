@@ -11,6 +11,7 @@ import com.xgif.downloader.core.ResolutionTier
 import com.xgif.downloader.core.SourceProfile
 import com.xgif.downloader.core.TweetInfo
 import com.xgif.downloader.core.TweetMedia
+import com.xgif.downloader.data.HistoryLimits
 import java.io.File
 
 /**
@@ -61,7 +62,17 @@ data class UiState(
     /** A history entry opened for a quick look; does not disturb the current post. */
     val historyPreview: GifResult? = null,
 
+    /**
+     * Every record still on disk, newest first. The main screen shows only the
+     * first [INLINE_HISTORY_COUNT] of them; the rest live behind 「查看全部」.
+     */
     val history: List<GifResult> = emptyList(),
+
+    /** How many records the store is allowed to keep. User-adjustable. */
+    val keepLimit: Int = HistoryLimits.DEFAULT,
+
+    /** True while the full-history page covers the screen. */
+    val historyPageOpen: Boolean = false,
 ) {
     enum class Phase { Idle, FetchingPost, Ready, Converting, Done, Failed }
 
@@ -98,6 +109,17 @@ data class UiState(
 
     /** True when this history entry was written to the gallery this session. */
     fun isSaved(item: GifResult): Boolean = item.filePath in savedPaths
+
+    /**
+     * The slice shown inline under the result card. Small on purpose: every
+     * extra row pushes the GIF area up when one is inserted, and a long tail is
+     * what 「查看全部」 is for.
+     */
+    val recentHistory: List<GifResult>
+        get() = history.take(INLINE_HISTORY_COUNT)
+
+    /** Records that only exist on the full-history page. */
+    val hasMoreHistory: Boolean get() = history.size > INLINE_HISTORY_COUNT
 
     /** Rough frame count this clip will produce at the current fps tier. */
     val estimatedFrames: Int?
@@ -146,3 +168,9 @@ internal data class SessionFiles(
     val tweet: TweetInfo,
     val mediaUrl: String,
 )
+
+/**
+ * Rows of recent conversions shown under the result before the list moves
+ * behind 「查看全部」. Deliberately small — see [UiState.recentHistory].
+ */
+const val INLINE_HISTORY_COUNT = 3

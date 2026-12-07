@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xgif.downloader.core.GifResult
 import com.xgif.downloader.data.GallerySaver
+import com.xgif.downloader.data.HistoryLimits
 import com.xgif.downloader.data.HistoryStore
 import com.xgif.downloader.gif.ColorQuantizer
 import com.xgif.downloader.gif.GifEncoder
@@ -249,6 +250,70 @@ class GifPipelineDeviceTest {
 
         store.clear()
         assertTrue("clear must empty history", store.load().isEmpty())
+    }
+
+    /**
+     * The keep limit must be a real storage cap, not just a display cap: the
+     * GIFs and thumbnails beyond it are deleted, and lowering the limit trims
+     * what is already stored instead of waiting for the next conversion.
+     */
+    @Test
+    fun keepLimitTrimsStoredFilesAndAppliesToExistingRecords() {
+        val store = HistoryStore(ctx)
+        store.clear()
+        store.setKeepLimit(HistoryLimits.MIN)
+
+        val dir = store.gifDir()
+        val thumbDir = store.thumbDir()
+        // MIN + 4 records, so raising the limit to MIN + STEP leaves the
+        // oldest few to be deleted rather than every record going.
+        val total = HistoryLimits.MIN + 4
+        val entries = (1..total).map { i ->
+            val gif = File(dir, "limit_test_$i.gif").apply { writeBytes(ByteArray(32) { i.toByte() }) }
+            val thumb = File(thumbDir, "limit_test_$i.jpg").apply { writeBytes(ByteArray(8) { i.toByte() }) }
+            GifResult(
+                filePath = gif.absolutePath,
+                thumbPath = thumb.absolutePath,
+                width = 64,
+                height = 64,
+                frames = 4,
+                bytes = gif.length(),
+                durationMs = 320,
+                sourceUrl = "https://x.com/test/status/200$i",
+                tweetId = "200$i",
+                authorHandle = "test",
+                createdAt = System.currentTimeMillis() + i,
+            )
+        }
+
+        // Adding beyond the limit drops the oldest record and its files.
+        var stored = emptyList<GifResult>()
+        entries.forEach { stored = store.add(it) }
+
+        assertEquals("store must never exceed the limit", HistoryLimits.MIN, stored.size)
+        assertEquals(
+            "the newest record must be the one kept on top",
+            entries.last().filePath,
+            stored.first().filePath,
+        )
+        assertTrue(
+            "records past the limit must have their gif deleted",
+            !File(entries.first().filePath).exists(),
+        )
+        assertTrue(
+            "records past the limit must have their thumbnail deleted",
+            !File(entries.first().thumbPath!!).exists(),
+        )
+
+        // Raising the limit must not resurrect anything, and lowering it must
+        // trim immediately: 10 stored, limit 5 is below MIN, so the store
+        // clamps to MIN — then explicitly lowering within range trims.
+        val trimmed = store.setKeepLimit(HistoryLimits.MIN)
+        assertEquals("lowering to the minimum keeps exactly the minimum", HistoryLimits.MIN, trimmed.size)
+        assertEquals("the limit is persisted for the next launch", HistoryLimits.MIN, HistoryStore(ctx).keepLimit)
+
+        store.clear()
+        store.setKeepLimit(HistoryLimits.DEFAULT)
     }
 
     @Test

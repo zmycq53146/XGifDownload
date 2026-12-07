@@ -7,13 +7,13 @@ X 上的"GIF"实际是 H.264 的 MP4。直接用下载器保存得到的是视�
 ## 安装
 
 ```
-dist/XGifDownloader-0.1.5-release.apk
+dist/XGifDownloader-0.1.6-release.apk
 ```
 
 用 adb 安装：
 
 ```bash
-adb install -r dist/XGifDownloader-0.1.5-release.apk
+adb install -r dist/XGifDownloader-0.1.6-release.apk
 ```
 
 最低 Android 8.0（API 26），target API 35。
@@ -29,6 +29,8 @@ adb install -r dist/XGifDownloader-0.1.5-release.apk
 也支持直接分享链接到本 App（选择 X 动图 → GIF 作为分享目标），或点击 x.com 链接时选择用它打开。
 
 「最近转换」里的记录点一下会弹出预览层，可以直接播放、保存、分享或删除，不会打断当前正在处理的推文。
+
+结果页下方只保留最近 3 条记录，再往下是「查看全部」。全部记录是一个独立页面（返回键可关），里面能翻看所有已生成的 GIF，也能调整**保留记录数**：默认保留 30 条，可选 10–100 条。超过上限时最旧的记录连同它的 GIF 文件和缩略图一起删除，把上限调小会立即按新值裁剪，不用等下一次转换。
 
 ## 实现要点
 
@@ -102,8 +104,8 @@ Android 10+ 走 `MediaStore`（`IS_PENDING` 事务写入），旧版本走 `Medi
 powershell -File scripts/verify.ps1
 
 # 或分开跑
-./gradlew testDebugUnitTest            # 63 个 JVM 单元测试
-./gradlew connectedDebugAndroidTest    # 15 个设备端测试（含端到端转换）
+./gradlew testDebugUnitTest            # 73 个 JVM 单元测试
+./gradlew connectedDebugAndroidTest    # 18 个设备端测试（含端到端转换）
 python scripts/verify_gif.py app/build/gif-fixtures
 ```
 
@@ -119,9 +121,11 @@ python scripts/verify_gif.py app/build/gif-fixtures
 | `GifStructureTest` | 逐块走查 GIF 结构合法性与帧数、延时 |
 | `RealFootageEncodingTest` | 用真实推文画面帧跑完整编码流水线 |
 | `QualityTiersTest` | 档位按原片宽/高/帧率钳制、推荐档位去重、调色板上限、帧数随帧率变化 |
+| `HistoryLimitsTest` | 保留条数的默认值/上下限/步进落在合法值上 |
 | `GifFixtureWriterTest` | 产出 fixture 供外部解码器验证 |
-| `GifPipelineDeviceTest` | 设备端：平台能解码/播放 GIF、存相册、历史、分享 |
+| `GifPipelineDeviceTest` | 设备端：平台能解码/播放 GIF、存相册、历史、分享、超过上限即删文件 |
 | `FrameSamplingDeviceTest` | 设备端：解码器记忆、抽帧顺序与取消、单独跑转换 |
+| `RealScreenScrollDeviceTest` | 设备端：真实 MainScreen 滚到底后点转换，GIF 生成区域仍可见 |
 | `EndToEndConversionTest` | 设备端：X 的 MP4 → 重封装 → 解码 → GIF，并验证可播放 |
 
 `RealFootageEncodingTest` 用的是问题报告里那条推文的画面（缩放到 200×206 存成 PPM）。实测：
@@ -196,7 +200,7 @@ python scripts/verify_gif.py app/build/gif-fixtures
 
 ## 真机验证清单
 
-装好 `dist/XGifDownloader-0.1.5-release.apk` 后：
+装好 `dist/XGifDownloader-0.1.6-release.apk` 后：
 
 1. 在 X App 里找一条动图，点「分享 → 复制链接」
 2. 打开本 App → 点「粘贴」→「开始解析」
@@ -207,6 +211,8 @@ python scripts/verify_gif.py app/build/gif-fixtures
 7. 点「保存到相册」后打开系统相册，在 `Pictures/XGif` 里应能看到这个 GIF
 8. 点「分享」应能把它发到微信 / Discord 等
 9. 点「最近转换」里的一条记录，应弹出预览层而不是切走页面；关闭后原来的结果和设置仍在
+10. 把页面滚到底再点「转换为 GIF」：进度卡片和结果卡片都应停在屏幕可见处，不应被下方的最近转换列表顶出视野
+11. 结果页下面只显示 3 条记录，点「查看全部」能打开完整列表；在里面把「保留记录数」调到 10，记录应立即裁到 10 条
 
 如果第 3 步原片放不出来，界面会提示「这台设备无法播放这段原片」，但转换按钮仍然可用——预览播放器和 GIF 编码器是两条独立路径，前者不行不代表后者不行。此时点底部的**「解码自检」**，弹出的报告里能看到每个解码器的单独结论。
 
@@ -231,7 +237,8 @@ app/src/main/java/com/xgif/downloader/
 │   └── GifEncoder.kt          GIF89a + LZW
 ├── data/
 │   ├── GallerySaver.kt        MediaStore 保存
-│   └── HistoryStore.kt        转换记录
+│   ├── HistoryLimits.kt       记录保留条数的取值范围
+│   └── HistoryStore.kt        转换记录 + 保留上限
 └── ui/                        Compose 界面
     └── components/
         └── ClipPlayer.kt      ExoPlayer 播放原片（预览）
