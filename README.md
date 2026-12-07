@@ -6,15 +6,22 @@ X 上的"GIF"实际是 H.264 的 MP4。直接用下载器保存得到的是视�
 
 ## 安装
 
-```
-dist/XGifDownloader-0.1.5-release.apk
-```
-
-用 adb 安装：
+仓库不存放构建产物，APK 需要自己构建：
 
 ```bash
-adb install -r dist/XGifDownloader-0.1.5-release.apk
+# 需要 JDK 17；Android SDK 通过 ANDROID_HOME 或 local.properties 的 sdk.dir 指定
+powershell -File scripts/verify.ps1
 ```
+
+脚本会跑完单元测试、独立解码器校验、签名验证，然后把 release 和 debug 两个包写到 `dist/`，文件名带当前版本号。
+
+用 adb 安装（把版本号换成 `dist/` 里实际的那个）：
+
+```bash
+adb install -r dist/XGifDownloader-<版本>-release.apk
+```
+
+`keystore.properties` 和 `keystore/` 不随仓库分发，没有它们时 release 包会用 debug 密钥签名，装到手机上一样能用，只是不能用于上架更新。
 
 最低 Android 8.0（API 26），target API 35。
 
@@ -102,7 +109,7 @@ Android 10+ 走 `MediaStore`（`IS_PENDING` 事务写入），旧版本走 `Medi
 powershell -File scripts/verify.ps1
 
 # 或分开跑
-./gradlew testDebugUnitTest            # 63 个 JVM 单元测试
+./gradlew testDebugUnitTest            # 69 个 JVM 单元测试
 ./gradlew connectedDebugAndroidTest    # 15 个设备端测试（含端到端转换）
 python scripts/verify_gif.py app/build/gif-fixtures
 ```
@@ -196,7 +203,7 @@ python scripts/verify_gif.py app/build/gif-fixtures
 
 ## 真机验证清单
 
-装好 `dist/XGifDownloader-0.1.5-release.apk` 后：
+装好 `dist/XGifDownloader-<版本>-release.apk` 后：
 
 1. 在 X App 里找一条动图，点「分享 → 复制链接」
 2. 打开本 App → 点「粘贴」→「开始解析」
