@@ -105,7 +105,7 @@ powershell -File scripts/verify.ps1
 
 # 或分开跑
 ./gradlew testDebugUnitTest            # 73 个 JVM 单元测试
-./gradlew connectedDebugAndroidTest    # 18 个设备端测试（含端到端转换）
+./gradlew connectedDebugAndroidTest    # 19 个设备端测试（含端到端转换）
 python scripts/verify_gif.py app/build/gif-fixtures
 ```
 
@@ -126,6 +126,7 @@ python scripts/verify_gif.py app/build/gif-fixtures
 | `GifPipelineDeviceTest` | 设备端：平台能解码/播放 GIF、存相册、历史、分享、超过上限即删文件 |
 | `FrameSamplingDeviceTest` | 设备端：解码器记忆、抽帧顺序与取消、单独跑转换 |
 | `RealScreenScrollDeviceTest` | 设备端：真实 MainScreen 滚到底后点转换，GIF 生成区域仍可见 |
+| `ReopenFromHistoryPageDeviceTest` | 设备端：全量记录页点「重新解析这条推文」后关闭页面回到主界面 |
 | `EndToEndConversionTest` | 设备端：X 的 MP4 → 重封装 → 解码 → GIF，并验证可播放 |
 
 `RealFootageEncodingTest` 用的是问题报告里那条推文的画面（缩放到 200×206 存成 PPM）。实测：

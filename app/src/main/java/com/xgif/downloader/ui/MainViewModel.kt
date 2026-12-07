@@ -729,7 +729,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(toast = "这条记录没有可用的推文链接") }
             return
         }
-        _state.update { it.copy(historyPreview = null, urlInput = ref.canonicalUrl) }
+        // Both layers have to close, not just the preview sheet: the sheet is
+        // opened from the full-history page, so leaving that page on top hides
+        // the parsing that just started. The load did happen, but the user saw
+        // no reaction until they backed out by hand.
+        _state.update {
+            it.copy(
+                historyPreview = null,
+                historyPageOpen = false,
+                urlInput = ref.canonicalUrl,
+            )
+        }
         loadPost(ref, autoplayPreview = true)
     }
 
