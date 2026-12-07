@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tag key used to remember which player is already attached to a
+         TextureView, so recomposition does not re-attach the surface. -->
+    <item name="clip_player_view" type="id" />
+</resources>

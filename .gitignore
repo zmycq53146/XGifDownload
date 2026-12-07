@@ -1,0 +1,23 @@
+# Build artifacts and local machine config
+*.iml
+.gradle/
+build/
+local.properties
+keystore.properties
+keystore/
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Build output copied out by scripts/verify.ps1; rebuild instead of versioning binaries
+dist/
+
+# Local verification scratch space
+screenshots/
+scripts/setup.log
+scripts/*.py.bak
+check.py
+dump*.py
+sps.py

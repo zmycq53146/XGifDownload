@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App mark: two offset "frames" with an arrow, reading as "turn the clip into a GIF". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back frame -->
+    <path
+        android:pathData="M36,30 L74,30 A8,8 0 0 1 82,38 L82,64 A8,8 0 0 1 74,72 L36,72 A8,8 0 0 1 28,64 L28,38 A8,8 0 0 1 36,30 Z"
+        android:strokeColor="#5B8CFF"
+        android:strokeWidth="4"
+        android:strokeAlpha="0.45" />
+
+    <!-- Front frame -->
+    <path
+        android:pathData="M30,36 L66,36 A8,8 0 0 1 74,44 L74,70 A8,8 0 0 1 66,78 L30,78 A8,8 0 0 1 22,70 L22,44 A8,8 0 0 1 30,36 Z"
+        android:fillColor="#11151C" />
+
+    <!-- Play triangle -->
+    <path
+        android:pathData="M40,48 L58,57 L40,66 Z"
+        android:fillColor="#4F8DFF" />
+
+    <!-- GIF badge -->
+    <path
+        android:pathData="M62,62 L86,62 A6,6 0 0 1 92,68 L92,84 A6,6 0 0 1 86,90 L62,90 A6,6 0 0 1 56,84 L56,68 A6,6 0 0 1 62,62 Z"
+        android:fillColor="#28D08A" />
+
+    <path
+        android:pathData="M63,81 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+        android:fillColor="#0E1116" />
+    <path
+        android:pathData="M67.8,78.2 L67.8,83.8 L72.4,81 Z"
+        android:fillColor="#0E1116" />
+    <path
+        android:pathData="M76,78 L86,78 M76,81.2 L86,81.2 M76,84.4 L83,84.4"
+        android:strokeColor="#0E1116"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round" />
+</vector>
