@@ -34,8 +34,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -882,20 +883,48 @@ private fun PreviewCard(state: UiState, onSelectMedia: (Int) -> Unit) {
             val tweets = state.tweet?.media.orEmpty()
             if (tweets.size > 1) {
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tweets.forEachIndexed { index, m ->
-                        MediaChip(
-                            index = index,
-                            media = m,
-                            selected = index == state.selectedMediaIndex,
-                            onClick = { onSelectMedia(index) },
-                        )
-                    }
-                }
+                MediaChipRow(
+                    media = tweets,
+                    selectedIndex = state.selectedMediaIndex,
+                    onSelect = onSelectMedia,
+                )
             }
         }
     }
 }
+
+/**
+ * The post's media as a row of chips. A post can carry more than four animations,
+ * and a plain [Row] clipped the surplus items with no way to reach them: this is
+ * a [LazyRow] so the strip scrolls sideways, and because it only consumes
+ * horizontal drags it never fights the page's vertical scroll.
+ */
+@Composable
+internal fun MediaChipRow(
+    media: List<TweetMedia>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(MediaChipRowTestTag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(media) { index, m ->
+            MediaChip(
+                index = index,
+                media = m,
+                selected = index == selectedIndex,
+                onClick = { onSelect(index) },
+            )
+        }
+    }
+}
+
+/** Test hook: finds the media strip without depending on its chips' order. */
+internal const val MediaChipRowTestTag = "media_chip_row"
 
 @Composable
 private fun MediaChip(index: Int, media: TweetMedia, selected: Boolean, onClick: () -> Unit) {

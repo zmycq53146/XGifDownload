@@ -110,7 +110,7 @@ powershell -File scripts/verify.ps1
 
 # 或分开跑
 ./gradlew testDebugUnitTest            # 69 个 JVM 单元测试
-./gradlew connectedDebugAndroidTest    # 15 个设备端测试（含端到端转换）
+./gradlew connectedDebugAndroidTest    # 17 个设备端测试（含端到端转换）
 python scripts/verify_gif.py app/build/gif-fixtures
 ```
 
@@ -130,6 +130,7 @@ python scripts/verify_gif.py app/build/gif-fixtures
 | `GifPipelineDeviceTest` | 设备端：平台能解码/播放 GIF、存相册、历史、分享 |
 | `FrameSamplingDeviceTest` | 设备端：解码器记忆、抽帧顺序与取消、单独跑转换 |
 | `EndToEndConversionTest` | 设备端：X 的 MP4 → 重封装 → 解码 → GIF，并验证可播放 |
+| `MediaChipRowTest` | 设备端：一张推文超过 4 个媒体时，选择条能横滑到后面的项并点击切换 |
 
 `RealFootageEncodingTest` 用的是问题报告里那条推文的画面（缩放到 200×206 存成 PPM）。实测：
 
