@@ -10,15 +10,17 @@ X 上的"GIF"实际是 H.264 的 MP4。直接用下载器保存得到的是视�
 
 ```bash
 # 需要 JDK 17；Android SDK 通过 ANDROID_HOME 或 local.properties 的 sdk.dir 指定
-powershell -File scripts/verify.ps1
+package.bat
 ```
 
-脚本会跑完单元测试、独立解码器校验、签名验证，然后把 release 和 debug 两个包写到 `dist/`，文件名带当前版本号。
+`package.bat`（或 `powershell -File package.ps1`）会先把 `versionName` 的 PATCH 位和 `versionCode` 各 +1，再跑完单元测试、独立解码器校验和签名验证，然后把 release 和 debug 两个包写到 `dist/`，文件名带新版本号，并同步下面这行里的版本。`dist/` 里只保留当前版本的两个包。
 
-用 adb 安装（把版本号换成 `dist/` 里实际的那个）：
+真正干活的是 `scripts/verify.ps1`，根目录这两个文件只是它的入口；直接跑 `scripts/verify.ps1` 也同样是打包，同样会递增版本。打包失败（构建、测试或签名任一项没过）会把版本号改动整个回滚，`dist/` 里已有的包也保持原样，不会占掉一个版本号。
+
+用 adb 安装：
 
 ```bash
-adb install -r dist/XGifDownloader-<版本>-release.apk
+adb install -r dist/XGifDownloader-0.1.6-release.apk
 ```
 
 `keystore.properties` 和 `keystore/` 不随仓库分发，没有它们时 release 包会用 debug 密钥签名，装到手机上一样能用，只是不能用于上架更新。
@@ -106,6 +108,7 @@ Android 10+ 走 `MediaStore`（`IS_PENDING` 事务写入），旧版本走 `Medi
 
 ```bash
 # 一条命令跑完所有检查（单元测试 + 设备测试 + 独立解码器校验 + 签名）
+# 它同时是打包脚本：会递增版本号并把 APK 写进 dist/
 powershell -File scripts/verify.ps1
 
 # 或分开跑
@@ -203,7 +206,7 @@ python scripts/verify_gif.py app/build/gif-fixtures
 
 ## 真机验证清单
 
-装好 `dist/XGifDownloader-<版本>-release.apk` 后：
+装好 `dist/XGifDownloader-0.1.6-release.apk` 后：
 
 1. 在 X App 里找一条动图，点「分享 → 复制链接」
 2. 打开本 App → 点「粘贴」→「开始解析」
